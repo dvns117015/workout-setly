@@ -196,7 +196,10 @@ export default function HomePage() {
   };
 
   const toggleSet = (exerciseId: string, setId: string) => {
-    let newlyDone = false;
+    const targetSet = selected?.exercises
+      .find((exercise) => exercise.id === exerciseId)
+      ?.sets.find((set) => set.id === setId);
+    const newlyDone = Boolean(targetSet && !targetSet.done);
     updateSelected((session) => ({
       ...session,
       completed: false,
@@ -207,7 +210,6 @@ export default function HomePage() {
               ...exercise,
               sets: exercise.sets.map((set) => {
                 if (set.id !== setId) return set;
-                newlyDone = !set.done;
                 return { ...set, done: !set.done };
               }),
             },
