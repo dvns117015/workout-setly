@@ -195,11 +195,7 @@ export default function HomePage() {
     setTimerRunning(false);
   };
 
-  const toggleSet = (exerciseId: string, setId: string) => {
-    const targetSet = selected?.exercises
-      .find((exercise) => exercise.id === exerciseId)
-      ?.sets.find((set) => set.id === setId);
-    const newlyDone = Boolean(targetSet && !targetSet.done);
+  const toggleSet = (exerciseId: string, setId: string, wasDone: boolean) => {
     updateSelected((session) => ({
       ...session,
       completed: false,
@@ -215,7 +211,7 @@ export default function HomePage() {
             },
       ),
     }));
-    if (newlyDone) {
+    if (!wasDone) {
       setRestMs(0);
       setTimerRunning(true);
     }
@@ -414,7 +410,7 @@ export default function HomePage() {
                       />
                       <button aria-label="Tăng một rep" onClick={() => updateReps(exercise.id, set.id, set.reps + 1)}>+</button>
                     </div>
-                    <button className="set-check" aria-label={`Đánh dấu hiệp ${setIndex + 1}`} onClick={() => toggleSet(exercise.id, set.id)}>
+                    <button className="set-check" aria-label={`Đánh dấu hiệp ${setIndex + 1}`} onClick={() => toggleSet(exercise.id, set.id, set.done)}>
                       {set.done && <Check size={18} strokeWidth={3} />}
                     </button>
                     <button
