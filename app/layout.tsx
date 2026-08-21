@@ -13,13 +13,14 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
+  metadataBase: new URL("https://setly-workout.dvns117015.chatgpt.site"),
   title: "Setly — Tập đều. Mạnh hơn mỗi ngày.",
   description: "Theo dõi buổi tập, từng hiệp và duy trì streak mỗi ngày.",
   openGraph: {
     title: "SETLY",
     description: "Tập đều. Mạnh hơn mỗi ngày.",
     type: "website",
+    url: "https://setly-workout.dvns117015.chatgpt.site",
     images: [{ url: "/og.png", width: 1536, height: 1024, alt: "SETLY — Tập đều. Mạnh hơn mỗi ngày." }],
   },
   twitter: {
