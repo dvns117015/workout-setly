@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -14,21 +14,29 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://setly-workout.dvns117015.chatgpt.site"),
-  title: "Setly — Tập đều. Mạnh hơn mỗi ngày.",
-  description: "Theo dõi buổi tập, từng hiệp và duy trì streak mỗi ngày.",
+  title: "Setly — Kỷ luật tạo nên sức mạnh",
+  description: "Theo dõi buổi tập, phục hồi, tăng rep và xây dựng chuỗi kỷ luật mỗi ngày.",
   openGraph: {
     title: "SETLY",
-    description: "Tập đều. Mạnh hơn mỗi ngày.",
+    description: "KỶ LUẬT TẠO NÊN SỨC MẠNH",
     type: "website",
     url: "https://setly-workout.dvns117015.chatgpt.site",
-    images: [{ url: "/og.png", width: 1536, height: 1024, alt: "SETLY — Tập đều. Mạnh hơn mỗi ngày." }],
+    images: [{ url: "/og.png", width: 1731, height: 909, alt: "SETLY — Kỷ luật tạo nên sức mạnh" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "SETLY",
-    description: "Tập đều. Mạnh hơn mỗi ngày.",
+    description: "KỶ LUẬT TẠO NÊN SỨC MẠNH",
     images: ["/og.png"],
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#090c0c",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({

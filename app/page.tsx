@@ -1,12 +1,16 @@
 "use client";
 
 import {
+  ArrowUp,
+  BedDouble,
   CalendarDays,
+  CalendarPlus,
   Check,
   ChevronLeft,
   Dumbbell,
   Flame,
   History,
+  HeartPulse,
   Home,
   MoreHorizontal,
   Pencil,
@@ -15,8 +19,11 @@ import {
   RotateCcw,
   Square,
   TimerReset,
+  TrendingUp,
   Trash2,
+  Trophy,
   X,
+  Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -28,6 +35,7 @@ type Session = {
   title: string;
   exercises: Exercise[];
   completed: boolean;
+  kind?: "workout" | "rest";
 };
 type View = "dashboard" | "workout" | "history";
 
@@ -56,6 +64,7 @@ function makeSession(date: string, title = "Upper body"): Session {
     date,
     title,
     completed: false,
+    kind: "workout",
     exercises: [
       { id: uid(), name: "Pull up", sets: makeSets(4, 8) },
       { id: uid(), name: "Push up", sets: makeSets(4, 12) },
@@ -72,7 +81,7 @@ function sampleSessions(today: string): Session[] {
     { offset: -2, title: "Core & Cardio" },
     { offset: -1, title: "Pull day" },
   ];
-  return presets.map(({ offset, title }) => {
+  const workouts = presets.map(({ offset, title }) => {
     const session = makeSession(shiftDate(today, offset), title);
     return {
       ...session,
@@ -83,11 +92,34 @@ function sampleSessions(today: string): Session[] {
       })),
     };
   });
+  return [
+    ...workouts,
+    {
+      id: uid(),
+      date: shiftDate(today, -5),
+      title: "Ngày nghỉ phục hồi",
+      completed: true,
+      kind: "rest",
+      exercises: [],
+    },
+  ];
+}
+
+function normalizeSessions(value: unknown): Session[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is Session => Boolean(entry && typeof entry === "object"))
+    .map((session) => ({
+      ...session,
+      kind: session.kind === "rest" ? "rest" : "workout",
+      exercises: Array.isArray(session.exercises) ? session.exercises : [],
+    }));
 }
 
 const exerciseDone = (exercise: Exercise) =>
   exercise.sets.length > 0 && exercise.sets.every((set) => set.done);
 const sessionProgress = (session: Session) => {
+  if (session.kind === "rest") return { total: 0, done: 0, percent: 100 };
   const total = session.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0);
   const done = session.exercises.reduce(
     (sum, exercise) => sum + exercise.sets.filter((set) => set.done).length,
@@ -112,23 +144,61 @@ export default function HomePage() {
   const [restMs, setRestMs] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [showExerciseForm, setShowExerciseForm] = useState(false);
+  const [showDayMenu, setShowDayMenu] = useState(false);
+  const [autoProgressed, setAutoProgressed] = useState(false);
   const [newExercise, setNewExercise] = useState({ name: "", sets: 4, reps: 8 });
 
   const today = toKey(new Date());
   const selected = sessions.find((session) => session.id === selectedId) ?? null;
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      setSessions(saved ? JSON.parse(saved) : sampleSessions(toKey(new Date())));
-    } catch {
-      setSessions(sampleSessions(toKey(new Date())));
-    }
-    setHydrated(true);
+    let active = true;
+    const loadSessions = async () => {
+      let local: Session[] = [];
+      try {
+        const saved = window.localStorage.getItem(STORAGE_KEY);
+        local = saved ? normalizeSessions(JSON.parse(saved)) : [];
+      } catch {
+        local = [];
+      }
+
+      try {
+        const response = await fetch("/api/sessions", { cache: "no-store" });
+        if (!response.ok) throw new Error("Remote state unavailable");
+        const payload = (await response.json()) as { sessions: Session[] | null };
+        const initial = payload.sessions === null
+          ? (local.length ? local : sampleSessions(toKey(new Date())))
+          : normalizeSessions(payload.sessions);
+        if (!active) return;
+        setSessions(initial);
+        if (payload.sessions === null) {
+          void fetch("/api/sessions", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ sessions: initial }),
+          });
+        }
+      } catch {
+        if (active) setSessions(local.length ? local : sampleSessions(toKey(new Date())));
+      } finally {
+        if (active) setHydrated(true);
+      }
+    };
+    void loadSessions();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+    if (!hydrated) return;
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+    const timeout = window.setTimeout(() => {
+      void fetch("/api/sessions", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessions }),
+      });
+    }, 450);
+    return () => window.clearTimeout(timeout);
   }, [sessions, hydrated]);
 
   useEffect(() => {
@@ -165,12 +235,24 @@ export default function HomePage() {
         day: fromKey(key).getDate(),
         done: sessionsOnDay.some((session) => session.completed),
         hasWorkout: sessionsOnDay.length > 0,
+        hasRest: sessionsOnDay.some((session) => session.kind === "rest"),
       };
     });
   }, [sessions, today]);
 
   const todaySession = [...sessions].reverse().find((session) => session.date === today);
-  const weekDone = week.filter((day) => day.done).length;
+  const weekDone = sessions.filter(
+    (session) => session.kind !== "rest" && session.completed && week.some((day) => day.key === session.date),
+  ).length;
+  const weekReps = sessions
+    .filter((session) => session.kind !== "rest" && week.some((day) => day.key === session.date))
+    .reduce(
+      (total, session) => total + session.exercises.reduce(
+        (exerciseTotal, exercise) => exerciseTotal + exercise.sets.filter((set) => set.done).reduce((sum, set) => sum + set.reps, 0),
+        0,
+      ),
+      0,
+    );
 
   const updateSelected = (updater: (session: Session) => Session) => {
     if (!selectedId) return;
@@ -180,19 +262,61 @@ export default function HomePage() {
   };
 
   const openWorkout = (id: string) => {
+    const target = sessions.find((session) => session.id === id);
+    if (target?.kind === "rest") {
+      setView("history");
+      return;
+    }
     setSelectedId(id);
     setView("workout");
+    setAutoProgressed(false);
     setTimerRunning(false);
     setRestMs(0);
   };
 
   const createWorkout = () => {
-    const session = makeSession(today);
+    const previous = [...sessions]
+      .filter((session) => session.kind !== "rest" && session.date < today && session.exercises.length)
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    const session = previous
+      ? {
+          ...previous,
+          id: uid(),
+          date: today,
+          completed: false,
+          kind: "workout" as const,
+          exercises: previous.exercises.map((exercise) => ({
+            ...exercise,
+            id: uid(),
+            sets: exercise.sets.map((set) => ({
+              id: uid(),
+              reps: set.reps + 1,
+              done: false,
+            })),
+          })),
+        }
+      : makeSession(today);
     setSessions((current) => [...current, session]);
     setSelectedId(session.id);
     setView("workout");
+    setShowDayMenu(false);
+    setAutoProgressed(Boolean(previous));
     setRestMs(0);
     setTimerRunning(false);
+  };
+
+  const createRestDay = () => {
+    const rest: Session = {
+      id: uid(),
+      date: today,
+      title: "Ngày nghỉ phục hồi",
+      exercises: [],
+      completed: true,
+      kind: "rest",
+    };
+    setSessions((current) => [...current, rest]);
+    setShowDayMenu(false);
+    setView("dashboard");
   };
 
   const toggleSet = (exerciseId: string, setId: string, wasDone: boolean) => {
@@ -274,10 +398,23 @@ export default function HomePage() {
 
       {view === "dashboard" && (
         <>
-          <section className="hero">
-            <p className="eyebrow">{formatLongDate(today).toUpperCase()}</p>
-            <h1>Sẵn sàng phá kỷ lục<br />hôm nay chưa?</h1>
-            <div className="streak-pill"><Flame size={15} fill="currentColor" /><strong>{streak} ngày</strong> streak</div>
+          <section className="dashboard-hero">
+            <div className="hero-copy">
+              <p className="eyebrow">{formatLongDate(today).toUpperCase()}</p>
+              <h1>Thêm một ngày.<br />Mạnh hơn một chút.</h1>
+            </div>
+            <div className="streak-stage">
+              <div className="streak-glow" />
+              <div className="streak-flame"><Flame size={32} fill="currentColor" /></div>
+              <div className="streak-number"><strong>{streak}</strong><span>NGÀY KỶ LUẬT</span></div>
+            </div>
+            <p className="motivation-line">Bạn không cần hoàn hảo. Chỉ cần không bỏ cuộc hôm nay.</p>
+          </section>
+
+          <section className="quick-stats" aria-label="Thành tích tuần này">
+            <div><Trophy size={17} /><strong>{weekDone}</strong><span>BUỔI TUẦN NÀY</span></div>
+            <div><Zap size={17} /><strong>{weekReps}</strong><span>REP ĐÃ HOÀN THÀNH</span></div>
+            <div><TrendingUp size={17} /><strong>+1</strong><span>REP MỖI BUỔI</span></div>
           </section>
 
           <section className="week-card" aria-label="Lịch tập tuần này">
@@ -297,21 +434,27 @@ export default function HomePage() {
                   aria-label={`${item.label} ngày ${item.day}${item.done ? ", đã tập" : ""}`}
                 >
                   <span>{item.label}</span>
-                  <strong>{item.done ? <Check size={15} strokeWidth={3} /> : item.day}</strong>
+                  <strong>{item.hasRest ? <BedDouble size={15} /> : item.done ? <Check size={15} strokeWidth={3} /> : item.day}</strong>
                   {item.hasWorkout && !item.done && <i />}
                 </button>
               ))}
             </div>
           </section>
 
-          {todaySession ? (
+          {todaySession?.kind === "rest" ? (
+            <section className="rest-day-card">
+              <div className="rest-orbit"><HeartPulse size={24} /></div>
+              <div><p>HÔM NAY · NGHỈ CHỦ ĐỘNG</p><h2>Phục hồi cũng là một phần của tiến bộ.</h2><span>Ngủ đủ · Ăn tốt · Trở lại mạnh hơn</span></div>
+              <button onClick={createWorkout}><Zap size={16} /> Vẫn muốn tập</button>
+            </section>
+          ) : todaySession ? (
             <TodayWorkout session={todaySession} onOpen={() => openWorkout(todaySession.id)} />
           ) : (
             <section className="empty-card">
-              <div className="empty-icon"><Dumbbell size={25} /></div>
-              <p>HÔM NAY CHƯA CÓ BUỔI TẬP</p>
-              <h2>Một set nhỏ cũng là tiến bộ.</h2>
-              <button className="primary-button" onClick={createWorkout}><Plus size={17} /> Tạo buổi tập hôm nay</button>
+              <div className="empty-icon"><CalendarPlus size={25} /></div>
+              <p>HÔM NAY BẠN CHỌN GÌ?</p>
+              <h2>Giữ nhịp. Dù là tập luyện hay phục hồi.</h2>
+              <button className="primary-button" onClick={() => setShowDayMenu(true)}><Plus size={17} /> Thêm hoạt động hôm nay</button>
             </section>
           )}
         </>
@@ -321,7 +464,7 @@ export default function HomePage() {
         <section className="history-view">
           <div className="page-title">
             <div><p className="eyebrow">NHẬT KÝ CỦA BẠN</p><h1>Lịch sử tập</h1></div>
-            <div className="history-total"><strong>{sessions.filter((s) => s.completed).length}</strong><span>buổi</span></div>
+            <div className="history-total"><strong>{sessions.filter((s) => s.kind !== "rest" && s.completed).length}</strong><span>buổi tập</span></div>
           </div>
           <div className="history-list">
             {[...sessions]
@@ -330,13 +473,13 @@ export default function HomePage() {
                 const progress = sessionProgress(session);
                 return (
                   <article className="history-item" key={session.id}>
-                    <div className={`history-check ${session.completed ? "complete" : ""}`}>
-                      {session.completed ? <Check size={18} strokeWidth={3} /> : `${progress.percent}%`}
+                    <div className={`history-check ${session.completed ? "complete" : ""} ${session.kind === "rest" ? "rest" : ""}`}>
+                      {session.kind === "rest" ? <BedDouble size={18} /> : session.completed ? <Check size={18} strokeWidth={3} /> : `${progress.percent}%`}
                     </div>
                     <button className="history-main" onClick={() => openWorkout(session.id)}>
                       <span>{formatLongDate(session.date)}</span>
                       <strong>{session.title}</strong>
-                      <small>{session.exercises.length} bài · {progress.done}/{progress.total} hiệp</small>
+                      <small>{session.kind === "rest" ? "Phục hồi chủ động" : `${session.exercises.length} bài · ${progress.done}/${progress.total} hiệp`}</small>
                     </button>
                     <button
                       className="delete-button"
@@ -354,7 +497,7 @@ export default function HomePage() {
         </section>
       )}
 
-      {view === "workout" && selected && (
+      {view === "workout" && selected && selected.kind !== "rest" && (
         <section className="workout-view">
           <header className="workout-topbar">
             <button className="icon-button dark" aria-label="Quay lại" onClick={() => setView("dashboard")}><ChevronLeft size={20} /></button>
@@ -363,6 +506,9 @@ export default function HomePage() {
           </header>
 
           <div className="workout-heading">
+            {autoProgressed && (
+              <div className="progression-badge"><ArrowUp size={14} /> Tự động tăng 1 rep từ buổi gần nhất</div>
+            )}
             <input
               className="title-input"
               aria-label="Tên buổi tập"
@@ -465,10 +611,32 @@ export default function HomePage() {
         </aside>
       )}
 
+      {showDayMenu && (
+        <div className="day-menu-backdrop" role="presentation" onClick={() => setShowDayMenu(false)}>
+          <section className="day-menu" role="dialog" aria-modal="true" aria-labelledby="day-menu-title" onClick={(event) => event.stopPropagation()}>
+            <div className="day-menu-handle" />
+            <div className="day-menu-head">
+              <div><p>THÊM HOẠT ĐỘNG</p><h2 id="day-menu-title">Hôm nay bạn chọn gì?</h2></div>
+              <button aria-label="Đóng" onClick={() => setShowDayMenu(false)}><X size={19} /></button>
+            </div>
+            <button className="day-choice workout-choice" onClick={createWorkout}>
+              <span><Dumbbell size={23} /></span>
+              <div><strong>Tập luyện</strong><small>Tự lấy buổi gần nhất và tăng mỗi set +1 rep</small></div>
+              <ArrowUp size={18} />
+            </button>
+            <button className="day-choice rest-choice" onClick={createRestDay}>
+              <span><BedDouble size={23} /></span>
+              <div><strong>Nghỉ phục hồi</strong><small>Giữ chuỗi kỷ luật, cho cơ thể thời gian mạnh lên</small></div>
+              <HeartPulse size={18} />
+            </button>
+          </section>
+        </div>
+      )}
+
       {view !== "workout" && (
         <nav className="bottom-nav" aria-label="Điều hướng chính">
           <button className={`nav-item ${view === "dashboard" ? "active" : ""}`} onClick={() => setView("dashboard")}><Home size={21} />Tổng quan</button>
-          <button className="add-button" aria-label="Tạo buổi tập mới" onClick={createWorkout}><Plus size={26} /></button>
+          <button className="add-button" aria-label="Thêm hoạt động mới" onClick={() => setShowDayMenu(true)}><Plus size={26} /></button>
           <button className={`nav-item ${view === "history" ? "active" : ""}`} onClick={() => setView("history")}><History size={21} />Lịch sử</button>
         </nav>
       )}
