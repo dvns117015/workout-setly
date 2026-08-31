@@ -75,6 +75,7 @@ function makeSession(date: string, title = "Upper body"): Session {
       { id: uid(), name: "Pull up", sets: makeSets(4, 8) },
       { id: uid(), name: "Push up", sets: makeSets(4, 12) },
       { id: uid(), name: "Bodyweight squat", sets: makeSets(4, 15) },
+      { id: uid(), name: "Hanging knee raise", sets: makeSets(3, 8) },
     ],
   };
 }
