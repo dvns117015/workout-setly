@@ -126,9 +126,13 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(202, 255, 74
 /* Active workout */
 .workout-view { min-height: 100dvh; margin: 0 -16px; padding-bottom: 122px; background: var(--bg); }
 .workout-topbar { position: sticky; z-index: 9; top: 0; height: 68px; display: grid; grid-template-columns: 42px 1fr 42px; align-items: center; gap: 12px; padding: 0 16px; color: white; border-bottom: 1px solid #27302d; background: rgba(12, 16, 15, .95); backdrop-filter: blur(15px); }
-.workout-topbar > div { display: flex; align-items: center; justify-content: space-between; }
-.workout-topbar span { color: #8d9793; font-size: 8px; font-weight: 900; letter-spacing: 1px; }
-.workout-topbar strong { color: var(--lime); font-size: 12px; }
+.workout-clock { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.workout-clock > span { max-width: 100%; overflow: hidden; color: #8d9793; font-size: 8px; font-weight: 900; letter-spacing: 1px; text-overflow: ellipsis; white-space: nowrap; }
+.workout-clock > div { display: flex; align-items: baseline; gap: 9px; }
+.workout-clock strong { color: white; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 19px; letter-spacing: .5px; font-variant-numeric: tabular-nums; }
+.workout-clock em { color: var(--lime); font-size: 11px; font-style: normal; font-weight: 900; }
+.workout-clock.running > span { color: var(--lime); }
+.workout-clock.paused strong { color: #8d9793; }
 .workout-heading { padding: 22px 16px 24px; background: linear-gradient(180deg, #121817, var(--bg)); }
 .progression-badge { width: fit-content; display: flex; align-items: center; gap: 6px; margin-bottom: 12px; padding: 7px 9px; border: 1px solid #3a4b26; border-radius: 9px; color: var(--lime); background: #182015; font-size: 9px; font-weight: 850; }
 .title-input { width: 100%; padding: 0; border: 0; outline: 0; color: white; background: transparent; font-size: clamp(30px, 9vw, 36px); font-weight: 950; letter-spacing: -1.5px; }
@@ -217,6 +221,8 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(202, 255, 74
   .rep-stepper { width: 124px; grid-template-columns: 38px 1fr 38px; }
   .rest-timer { grid-template-columns: 42px 1fr 40px 40px; gap: 5px; }
   .rest-timer strong { font-size: 19px; }
+  .workout-clock strong { font-size: 17px; }
+  .workout-clock > div { gap: 6px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
