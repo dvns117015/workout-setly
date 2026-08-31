@@ -12,7 +12,7 @@ import {
   History,
   HeartPulse,
   Home,
-  MoreHorizontal,
+  Pause,
   Pencil,
   Play,
   Plus,
@@ -36,11 +36,15 @@ type Session = {
   exercises: Exercise[];
   completed: boolean;
   kind?: "workout" | "rest";
+  elapsedMs?: number;
+  runningSince?: number | null;
 };
 type View = "dashboard" | "workout" | "history";
 
 const STORAGE_KEY = "setly-workouts-v1";
 const DAY_LABELS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+// Đồng hồ buổi tập bị bỏ quên sẽ tự dừng thay vì chạy vô hạn.
+const MAX_SESSION_RUN_MS = 6 * 60 * 60 * 1000;
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 const toKey = (date: Date) => {
@@ -65,10 +69,13 @@ function makeSession(date: string, title = "Upper body"): Session {
     title,
     completed: false,
     kind: "workout",
+    elapsedMs: 0,
+    runningSince: null,
     exercises: [
       { id: uid(), name: "Pull up", sets: makeSets(4, 8) },
       { id: uid(), name: "Push up", sets: makeSets(4, 12) },
       { id: uid(), name: "Bodyweight squat", sets: makeSets(4, 15) },
+      { id: uid(), name: "Hanging knee raise", sets: makeSets(3, 8) },
     ],
   };
 }
@@ -81,11 +88,12 @@ function sampleSessions(today: string): Session[] {
     { offset: -2, title: "Core & Cardio" },
     { offset: -1, title: "Pull day" },
   ];
-  const workouts = presets.map(({ offset, title }) => {
+  const workouts = presets.map(({ offset, title }, index) => {
     const session = makeSession(shiftDate(today, offset), title);
     return {
       ...session,
       completed: true,
+      elapsedMs: (26 + index * 3) * 60_000,
       exercises: session.exercises.map((exercise) => ({
         ...exercise,
         sets: exercise.sets.map((set) => ({ ...set, done: true })),
@@ -109,11 +117,19 @@ function normalizeSessions(value: unknown): Session[] {
   if (!Array.isArray(value)) return [];
   return value
     .filter((entry): entry is Session => Boolean(entry && typeof entry === "object"))
-    .map((session) => ({
-      ...session,
-      kind: session.kind === "rest" ? "rest" : "workout",
-      exercises: Array.isArray(session.exercises) ? session.exercises : [],
-    }));
+    .map((session) => {
+      const elapsedMs =
+        typeof session.elapsedMs === "number" && session.elapsedMs > 0 ? session.elapsedMs : 0;
+      const startedAt = typeof session.runningSince === "number" ? session.runningSince : null;
+      const stale = startedAt !== null && Date.now() - startedAt > MAX_SESSION_RUN_MS;
+      return {
+        ...session,
+        kind: session.kind === "rest" ? "rest" : "workout",
+        exercises: Array.isArray(session.exercises) ? session.exercises : [],
+        elapsedMs,
+        runningSince: stale ? null : startedAt,
+      };
+    });
 }
 
 const exerciseDone = (exercise: Exercise) =>
@@ -127,6 +143,17 @@ const sessionProgress = (session: Session) => {
   );
   return { total, done, percent: total ? Math.round((done / total) * 100) : 0 };
 };
+
+const sessionElapsed = (session: Session, now: number) =>
+  (session.elapsedMs ?? 0) + (session.runningSince ? Math.max(0, now - session.runningSince) : 0);
+
+function formatClock(ms: number) {
+  const total = Math.floor(ms / 1000);
+  const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
+  const seconds = String(total % 60).padStart(2, "0");
+  const hours = Math.floor(total / 3600);
+  return hours ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`;
+}
 
 function formatLongDate(key: string) {
   return new Intl.DateTimeFormat("vi-VN", {
@@ -147,6 +174,7 @@ export default function HomePage() {
   const [showDayMenu, setShowDayMenu] = useState(false);
   const [autoProgressed, setAutoProgressed] = useState(false);
   const [newExercise, setNewExercise] = useState({ name: "", sets: 4, reps: 8 });
+  const [now, setNow] = useState(() => Date.now());
 
   const today = toKey(new Date());
   const selected = sessions.find((session) => session.id === selectedId) ?? null;
@@ -208,6 +236,14 @@ export default function HomePage() {
     return () => window.clearInterval(interval);
   }, [timerRunning]);
 
+  // Đồng hồ tổng thời gian buổi tập: chỉ tick lại UI, mốc thời gian nằm trong session.
+  const clockRunning = sessions.some((session) => Boolean(session.runningSince));
+  useEffect(() => {
+    if (!clockRunning) return;
+    const interval = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(interval);
+  }, [clockRunning]);
+
   const completedDates = useMemo(
     () => new Set(sessions.filter((session) => session.completed).map((session) => session.date)),
     [sessions],
@@ -261,6 +297,18 @@ export default function HomePage() {
     );
   };
 
+  const startSessionClock = () =>
+    updateSelected((session) =>
+      session.runningSince ? session : { ...session, runningSince: Date.now() },
+    );
+
+  const pauseSessionClock = () =>
+    updateSelected((session) =>
+      session.runningSince
+        ? { ...session, elapsedMs: sessionElapsed(session, Date.now()), runningSince: null }
+        : session,
+    );
+
   const openWorkout = (id: string) => {
     const target = sessions.find((session) => session.id === id);
     if (target?.kind === "rest") {
@@ -272,6 +320,13 @@ export default function HomePage() {
     setAutoProgressed(false);
     setTimerRunning(false);
     setRestMs(0);
+    if (target && !target.completed && !target.runningSince) {
+      setSessions((current) =>
+        current.map((session) =>
+          session.id === id ? { ...session, runningSince: Date.now() } : session,
+        ),
+      );
+    }
   };
 
   const createWorkout = () => {
@@ -285,6 +340,8 @@ export default function HomePage() {
           date: today,
           completed: false,
           kind: "workout" as const,
+          elapsedMs: 0,
+          runningSince: Date.now(),
           exercises: previous.exercises.map((exercise) => ({
             ...exercise,
             id: uid(),
@@ -295,7 +352,7 @@ export default function HomePage() {
             })),
           })),
         }
-      : makeSession(today);
+      : { ...makeSession(today), runningSince: Date.now() };
     setSessions((current) => [...current, session]);
     setSelectedId(session.id);
     setView("workout");
@@ -313,6 +370,8 @@ export default function HomePage() {
       exercises: [],
       completed: true,
       kind: "rest",
+      elapsedMs: 0,
+      runningSince: null,
     };
     setSessions((current) => [...current, rest]);
     setShowDayMenu(false);
@@ -338,6 +397,7 @@ export default function HomePage() {
     if (!wasDone) {
       setRestMs(0);
       setTimerRunning(true);
+      startSessionClock();
     }
   };
 
@@ -375,7 +435,12 @@ export default function HomePage() {
   };
 
   const finishWorkout = () => {
-    updateSelected((session) => ({ ...session, completed: true }));
+    updateSelected((session) => ({
+      ...session,
+      completed: true,
+      elapsedMs: sessionElapsed(session, Date.now()),
+      runningSince: null,
+    }));
     setTimerRunning(false);
     setView("dashboard");
   };
@@ -479,7 +544,7 @@ export default function HomePage() {
                     <button className="history-main" onClick={() => openWorkout(session.id)}>
                       <span>{formatLongDate(session.date)}</span>
                       <strong>{session.title}</strong>
-                      <small>{session.kind === "rest" ? "Phục hồi chủ động" : `${session.exercises.length} bài · ${progress.done}/${progress.total} hiệp`}</small>
+                      <small>{session.kind === "rest" ? "Phục hồi chủ động" : `${session.exercises.length} bài · ${progress.done}/${progress.total} hiệp${sessionElapsed(session, now) > 0 ? ` · ${formatClock(sessionElapsed(session, now))}` : ""}`}</small>
                     </button>
                     <button
                       className="delete-button"
@@ -501,8 +566,26 @@ export default function HomePage() {
         <section className="workout-view">
           <header className="workout-topbar">
             <button className="icon-button dark" aria-label="Quay lại" onClick={() => setView("dashboard")}><ChevronLeft size={20} /></button>
-            <div><span>{selected.completed ? "ĐÃ HOÀN THÀNH" : "BUỔI TẬP ĐANG DIỄN RA"}</span><strong>{sessionProgress(selected).percent}%</strong></div>
-            <button className="icon-button dark" aria-label="Tuỳ chọn"><MoreHorizontal size={20} /></button>
+            <div className={`workout-clock ${selected.runningSince ? "running" : "paused"}`}>
+              <span>
+                {selected.completed
+                  ? "TỔNG THỜI GIAN BUỔI TẬP"
+                  : selected.runningSince
+                    ? "ĐANG TẬP"
+                    : "ĐỒNG HỒ ĐANG TẠM DỪNG"}
+              </span>
+              <div>
+                <strong>{formatClock(sessionElapsed(selected, now))}</strong>
+                <em>{sessionProgress(selected).percent}%</em>
+              </div>
+            </div>
+            <button
+              className="icon-button dark"
+              aria-label={selected.runningSince ? "Tạm dừng đồng hồ buổi tập" : "Chạy đồng hồ buổi tập"}
+              onClick={() => (selected.runningSince ? pauseSessionClock() : startSessionClock())}
+            >
+              {selected.runningSince ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
+            </button>
           </header>
 
           <div className="workout-heading">
